@@ -509,8 +509,8 @@ fn run_bench(arm: &str, rounds: usize) {
         let mat_owned = case.to_owned_usize();
         let x_arr = Array1::from_vec(case.x.clone());
 
-        // Warmup
-        for _ in 0..3 {
+        // Warmup (stabilize CPU boost & caches before timed rounds)
+        for _ in 0..20 {
             y.copy_from_slice(&case.y0);
             match arm {
                 "rust-usize" => {

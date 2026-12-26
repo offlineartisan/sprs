@@ -1,0 +1,1 @@
+Speed up CSR matrix-vector products with 4-way unrolling and unchecked slice indexing
