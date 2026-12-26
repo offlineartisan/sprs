@@ -2,7 +2,7 @@
 # End-to-end verification gate for sparsemat/sprs (rattle-opt + perf/csr-spmv-unroll).
 set -euo pipefail
 
-RATTLE_DSP="${RATTLE_DSP:-/home/offlineartisan/rattle}"
+RATTLE_DSP="${RATTLE_DSP:-${RATTLE_DSP:-$HOME/rattle}}"
 RATTLE_OPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 REPO_DIR="$(cd "$RATTLE_OPT_DIR/.." && pwd)"
 BUILD_ROOT="$RATTLE_OPT_DIR/build"
@@ -19,12 +19,12 @@ mkdir -p "$BUILD_ROOT" "$DISK_CACHE"
 echo "=== [1/6] Portable Rattle proofs + 0-axiom audit + dup_scan + libsprs_rattle.so ==="
 (
     cd "$RATTLE_OPT_DIR"
-    bazel test --disk_cache="$DISK_CACHE" \
+    bazel test --override_module=rattle="${RATTLE_DSP:-$HOME/rattle}/rattle" --override_module=rattle_dsp_proofs="${RATTLE_DSP:-$HOME/rattle}/proofs" --disk_cache="$DISK_CACHE" \
         @rattle_dsp_proofs//dsp_core:dsp_core_test \
         //base:sprs_base_test \
         //opt:sprs_opt_test \
         --nocache_test_results
-    bazel build --disk_cache="$DISK_CACHE" //:sprs_bridge //:libsprs_rattle.so
+    bazel build --override_module=rattle="${RATTLE_DSP:-$HOME/rattle}/rattle" --override_module=rattle_dsp_proofs="${RATTLE_DSP:-$HOME/rattle}/proofs" --disk_cache="$DISK_CACHE" //:sprs_bridge //:libsprs_rattle.so
 )
 cp -f "$RATTLE_OPT_DIR/bazel-bin/libsprs_rattle.so" "$BUILD_ROOT/libsprs_rattle.so"
 
