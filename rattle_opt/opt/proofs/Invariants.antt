@@ -1,0 +1,61 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.dsp_core.specs.Csr use u32_at
+from Rattle.dsp_core.specs.Lanes use clane_f64, lane_f64
+from Rattle.sprs_opt.crate.given use mul_acc_mat_vec_csr_f64_opt-given
+from Rattle.sprs_opt.specs use csr_lane4_fma, csr_row_acc_opt, csr_tail_fma
+from RattleIeee.Arithmetic use add
+from RattleIeee.Float use binary64, canonicalize
+from native.Bool use ltb
+from native.List use length
+from std.Bool use cond
+from std.Path use ◌≡◌
+
+abbrev pub mul_acc_mat_vec_csr_f64_opt {𝓁} : mul_acc_mat_vec_csr_f64_opt-given {𝓁, _}
+mul_acc_mat_vec_csr_f64_opt = record {
+    loop-r = λ now.
+        (now.r ≤ now.nrows)
+        × (length now.y.old ≡ now.nrows)
+        × ((i : ℕ) → i < now.r →
+            clane_f64 now.y.old i
+            ≡ csr_row_acc_opt
+                now.vals.now now.entries.now now.x.now
+                (u32_at now.row_map.now i)
+                (u32_at now.row_map.now (i + 1))
+                (lane_f64 now.args.y.old i))
+        × ((i : ℕ) → now.r ≤ i → i < now.nrows →
+            lane_f64 now.y.old i ≡ lane_f64 now.args.y.old i);
+    loop-r-measure = λ now. now.nrows - now.r;
+    loop-b = λ now.
+        (now.b ≤ now.blocks)
+        × (length now.acc4 ≡ 4)
+        × ((l : ℕ) → l < 4 →
+            clane_f64 now.acc4 l
+            ≡ csr_lane4_fma
+                now.vals.now now.entries.now now.x.now
+                now.start l now.b);
+    loop-b-measure = λ now. now.blocks - now.b;
+    loop-p = λ now.
+        let s = u32_at now.row_map.now now.r in
+        let blks = now.len / 4 in
+        (now.main_end ≤ now.p)
+        × (now.p ≤ now.end)
+        × (canonicalize now.acc
+            ≡ csr_tail_fma
+                now.vals.now now.entries.now now.x.now
+                now.main_end
+                (cond (ltb 0 blks)
+                    (add binary64 (lane_f64 now.args.y.old now.r)
+                        (add binary64
+                            (add binary64
+                                (csr_lane4_fma now.vals.now now.entries.now now.x.now s 0 blks)
+                                (csr_lane4_fma now.vals.now now.entries.now now.x.now s 1 blks))
+                            (add binary64
+                                (csr_lane4_fma now.vals.now now.entries.now now.x.now s 2 blks)
+                                (csr_lane4_fma now.vals.now now.entries.now now.x.now s 3 blks))))
+                    (lane_f64 now.args.y.old now.r))
+                (now.p - now.main_end));
+    loop-p-measure = λ now. now.end - now.p;
+}

@@ -1,0 +1,55 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! C ABI bridge for verified `sprs` baseline (`sprs_base`) and
+//! 4-way striped AVX2/FMA (`sprs_opt`) CSR SpMV kernels.
+
+ghost { from Rattle.dsp_core.specs.Csr use valid_csr };
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sprs_rattle_csr_spmv_f64_base(
+    nrows: usize,
+    ncols: usize,
+    nnz: usize,
+    row_map: &[u32],
+    entries: &[u32],
+    vals: &[f64],
+    x: &[f64],
+    y: &mut [f64],
+)
+    requires {
+        valid_csr row_map.now entries.now nnz ncols nrows
+        × (length vals.now ≡ nnz)
+        × (length x.now ≡ ncols)
+        × (length y.old ≡ nrows)
+    }
+    ensures { length y.new ≡ nrows }
+{
+    sprs_base::mul_acc_mat_vec_csr_f64_base(
+        nrows, ncols, nnz, row_map, entries, vals, x, y,
+    );
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sprs_rattle_csr_spmv_f64_opt(
+    nrows: usize,
+    ncols: usize,
+    nnz: usize,
+    row_map: &[u32],
+    entries: &[u32],
+    vals: &[f64],
+    x: &[f64],
+    y: &mut [f64],
+)
+    requires {
+        valid_csr row_map.now entries.now nnz ncols nrows
+        × (length vals.now ≡ nnz)
+        × (length x.now ≡ ncols)
+        × (length y.old ≡ nrows)
+    }
+    ensures { length y.new ≡ nrows }
+{
+    sprs_opt::mul_acc_mat_vec_csr_f64_opt(
+        nrows, ncols, nnz, row_map, entries, vals, x, y,
+    );
+}

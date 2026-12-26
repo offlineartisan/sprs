@@ -1,0 +1,57 @@
+-- Optimized 4-way striped AVX2/FMA CSR SpMV specification reusing `@rattle_dsp_proofs//dsp_core`.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌
+from Rattle.dsp_core.specs.Csr use u32_at
+from Rattle.dsp_core.specs.Dot use dot_lane4_q, fir_mac_fma64
+from Rattle.dsp_core.specs.Lanes use lane_f64, zero64
+from RattleIeee.Arithmetic use add
+from RattleIeee.Float use Float, binary64, canonicalize
+from native.Bool use ltb
+from reals.Rational.Rat use ℚ, ◌*◌ as ◌*ℚ◌, ◌+◌ as ◌+ℚ◌
+from std.Bool use cond
+from std.List use List
+
+-- Per-lane FMA accumulation over `b` 4-wide SIMD blocks starting at `start`.
+abbrev pub csr_lane4_fma :
+    List Float → List ℕ → List Float → ℕ → ℕ → ℕ → Float
+csr_lane4_fma _ _ _ _ _ zero = zero64
+csr_lane4_fma vals entries x start lane (suc b) =
+    fir_mac_fma64
+        (csr_lane4_fma vals entries x start lane b)
+        (lane_f64 vals (start + b * 4 + lane))
+        (lane_f64 x (u32_at entries (start + b * 4 + lane)))
+
+-- Sequential FMA tail accumulation for `k` remaining elements starting at `off`.
+abbrev pub csr_tail_fma :
+    List Float → List ℕ → List Float → ℕ → Float → ℕ → Float
+csr_tail_fma _ _ _ _ acc zero = canonicalize acc
+csr_tail_fma vals entries x off acc (suc k) =
+    fir_mac_fma64
+        (csr_tail_fma vals entries x off acc k)
+        (lane_f64 vals (off + k))
+        (lane_f64 x (u32_at entries (off + k)))
+
+-- Exact IEEE-754 result of 4-way striped SIMD FMA accumulation + pairwise lane reduction + FMA tail.
+abbrev pub csr_row_acc_opt :
+    List Float → List ℕ → List Float → ℕ → ℕ → Float → Float
+csr_row_acc_opt vals entries x start end y0 =
+    let len = end - start in
+    let blocks = len / 4 in
+    let main_end = start + blocks * 4 in
+    let s0 = csr_lane4_fma vals entries x start 0 blocks in
+    let s1 = csr_lane4_fma vals entries x start 1 blocks in
+    let s2 = csr_lane4_fma vals entries x start 2 blocks in
+    let s3 = csr_lane4_fma vals entries x start 3 blocks in
+    let sum4 = add binary64 (add binary64 s0 s1) (add binary64 s2 s3) in
+    let acc_main = cond (ltb 0 blocks) (add binary64 y0 sum4) y0 in
+    csr_tail_fma vals entries x main_end acc_main (end - main_end)
+
+-- Exact rational (ℚ) specification of 4-way striped accumulation + tail of length `rem`.
+abbrev pub csr_row_4way_tail_q :
+    (ℕ → ℚ) → (ℕ → ℚ) → ℚ → ℕ → ℕ → ℚ
+csr_row_4way_tail_q a b y0 blocks zero =
+    y0 +ℚ ((dot_lane4_q a b 0 blocks +ℚ dot_lane4_q a b 1 blocks)
+           +ℚ (dot_lane4_q a b 2 blocks +ℚ dot_lane4_q a b 3 blocks))
+csr_row_4way_tail_q a b y0 blocks (suc rem) =
+    csr_row_4way_tail_q a b y0 blocks rem
+    +ℚ a (blocks * 4 + rem) *ℚ b (blocks * 4 + rem)

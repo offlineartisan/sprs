@@ -1,0 +1,45 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_other, at_set_same
+from Rattle.dsp_core.specs.Csr use u32_at
+from Rattle.dsp_core.specs.Dot use fir_mac64
+from Rattle.dsp_core.specs.Lanes use lane_f64
+from Rattle.dsp_core.specs.Lemmas.Canon use add-canon-l, canon-idem
+from Rattle.dsp_core.specs.Lemmas.SimdLanes64 use elem_lane_f64
+from Rattle.sprs_base.crate.needs use mul_acc_mat_vec_csr_f64_base-loop-p-preserved-goal
+from Rattle.sprs_base.specs use csr_row_acc_base_steps
+from RattleIeee.Arithmetic use mul
+from RattleIeee.Float use binary64
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic =
+    (with_elements, auto, at_set_same, at_set_other, add-canon-l, canon-idem, elem_lane_f64)
+
+pub mul_acc_mat_vec_csr_f64_base-loop-p-preserved {𝓁} :
+    mul_acc_mat_vec_csr_f64_base-loop-p-preserved-goal {𝓁}
+mul_acc_mat_vec_csr_f64_base-loop-p-preserved known =
+    let hstep : known.p.result - known.start.result ≡ suc (known.loop-p.p - known.start.result) = omega in
+    let hidx : known.start.result + (known.loop-p.p - known.start.result) ≡ known.loop-p.p = omega in
+    let hval = elem_lane_f64 known.args.vals.now known.loop-p.p known.loop-p.p known.element-vals.value refl known.element-vals.is in
+    let hent : known.element-entries.value ≡ u32_at known.args.entries.now known.loop-p.p =
+        grind (known.element-entries.is, with_elements) in
+    let hx = elem_lane_f64 known.args.x.now known.col.result (u32_at known.args.entries.now known.loop-p.p)
+        known.element-x.value (sym (known.col.is ∙ hent)) known.element-x.is in
+    let prev = csr_row_acc_base_steps known.args.vals.now known.args.entries.now known.args.x.now
+        known.start.result (lane_f64 known.args.y.old known.loop-r.r)
+        (known.loop-p.p - known.start.result) in
+    let hmac =
+        known.fir_mac64-acc.ensures.value
+        ∙ sym (add-canon-l binary64 known.loop-p.acc (mul binary64 known.element-vals.value known.element-x.value))
+        ∙ ap (λ a. fir_mac64 a known.element-vals.value known.element-x.value) known.loop-p.invariant.2
+        ∙ ap (λ v. fir_mac64 prev v known.element-x.value) hval
+        ∙ ap (λ xv. fir_mac64 prev (lane_f64 known.args.vals.now known.loop-p.p) xv) hx
+        ∙ sym (ap (λ idx. fir_mac64 prev
+            (lane_f64 known.args.vals.now idx)
+            (lane_f64 known.args.x.now (u32_at known.args.entries.now idx))) hidx)
+        ∙ sym (ap (csr_row_acc_base_steps known.args.vals.now known.args.entries.now known.args.x.now
+            known.start.result (lane_f64 known.args.y.old known.loop-r.r)) hstep) in
+    (omega, omega, hmac)

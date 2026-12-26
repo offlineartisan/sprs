@@ -1,0 +1,147 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod CsrTheorems
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌/◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Lemmas.Numbers.Simd use lanes
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_other, at_set_same
+from Rattle.dsp_core.specs.Csr use u32_at
+from Rattle.dsp_core.specs.Dot use fir_mac_fma64
+from Rattle.dsp_core.specs.Lanes use lane_f64
+from Rattle.dsp_core.specs.Lemmas.Canon use
+    add-canon-l, add-canon-r, canon-idem, fma-canon-c
+from Rattle.dsp_core.specs.Lemmas.SimdLanes64 use elem_lane_f64
+from Rattle.sprs_opt.crate.needs use
+    mul_acc_mat_vec_csr_f64_opt-loop-p-init-goal,
+    mul_acc_mat_vec_csr_f64_opt-loop-p-preserved-goal
+from Rattle.sprs_opt.specs use csr_lane4_fma, csr_tail_fma
+from RattleIeee.Arithmetic use add
+from RattleIeee.Float use binary64, canonicalize
+from native.Bool use ltb
+from std.Bool use cond, false, true
+from std.Logic use inl, inr
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic =
+    ( with_elements, auto, lanes, at_set_same, at_set_other
+    , add-canon-l, add-canon-r, canon-idem, fma-canon-c, elem_lane_f64 )
+
+pub mul_acc_mat_vec_csr_f64_opt-loop-p-init {𝓁} :
+    mul_acc_mat_vec_csr_f64_opt-loop-p-init-goal {𝓁}
+mul_acc_mat_vec_csr_f64_opt-loop-p-init known =
+    let s = u32_at known.args.row_map.now known.loop-r.r in
+    let blks = known.len.result / 4 in
+    let init_acc = cond (ltb 0 blks)
+        (add binary64 (lane_f64 known.args.y.old known.loop-r.r)
+            (add binary64
+                (add binary64
+                    (csr_lane4_fma known.args.vals.now known.args.entries.now known.args.x.now s 0 blks)
+                    (csr_lane4_fma known.args.vals.now known.args.entries.now known.args.x.now s 1 blks))
+                (add binary64
+                    (csr_lane4_fma known.args.vals.now known.args.entries.now known.args.x.now s 2 blks)
+                    (csr_lane4_fma known.args.vals.now known.args.entries.now known.args.x.now s 3 blks))))
+        (lane_f64 known.args.y.old known.loop-r.r) in
+    let hz : known.main_end.result - known.main_end.result ≡ zero = omega in
+    let hy0 : known.element-y.value ≡ lane_f64 known.args.y.old known.loop-r.r =
+        elem_lane_f64 known.loop-r.y known.loop-r.r known.loop-r.r known.element-y.value refl known.element-y.is
+        ∙ known.loop-r.invariant.3 known.loop-r.r omega known.loop-r-test.is in
+    let hstart : known.start.result ≡ s =
+        grind (known.start.is, known.element-row_map.is, with_elements) in
+    let hacc : canonicalize known.if-blocks-gt0.acc ≡ canonicalize init_acc =
+        elim known.if-blocks-gt0.branch
+        [ inl way ↦
+            let hlt : ltb 0 blks ≡ true =
+                grind (way.if-blocks-gt0.is, known.blocks.is) in
+            let hb : way.loop-b.b ≡ blks = omega in
+            let hl0 = elem_lane_f64 way.to_array-lanes.result 0 0 way.element-lanes.value refl way.element-lanes.is
+                ∙ ap (λ xs. lane_f64 xs 0) way.to_array-lanes.ensures.value in
+            let hl1 = elem_lane_f64 way.to_array-lanes.result 1 1 way.element-lanes-2.value refl way.element-lanes-2.is
+                ∙ ap (λ xs. lane_f64 xs 1) way.to_array-lanes.ensures.value in
+            let hl2 = elem_lane_f64 way.to_array-lanes.result 2 2 way.element-lanes-3.value refl way.element-lanes-3.is
+                ∙ ap (λ xs. lane_f64 xs 2) way.to_array-lanes.ensures.value in
+            let hl3 = elem_lane_f64 way.to_array-lanes.result 3 3 way.element-lanes-4.value refl way.element-lanes-4.is
+                ∙ ap (λ xs. lane_f64 xs 3) way.to_array-lanes.ensures.value in
+            let hc0 = way.loop-b.invariant.2 0 omega in
+            let hc1 = way.loop-b.invariant.2 1 omega in
+            let hc2 = way.loop-b.invariant.2 2 omega in
+            let hc3 = way.loop-b.invariant.2 3 omega in
+            let c01l = add-canon-l binary64 way.element-lanes.value way.element-lanes-2.value in
+            let c01r = add-canon-r binary64 (canonicalize way.element-lanes.value) way.element-lanes-2.value in
+            let c23l = add-canon-l binary64 way.element-lanes-3.value way.element-lanes-4.value in
+            let c23r = add-canon-r binary64 (canonicalize way.element-lanes-3.value) way.element-lanes-4.value in
+            let cs4l = add-canon-l binary64 way.add64-s01.result way.add64-s23.result in
+            let cs4r = add-canon-r binary64 (canonicalize way.add64-s01.result) way.add64-s23.result in
+            let cacr = add-canon-r binary64 known.element-y.value way.add64-sum4.result in
+            let hsum01 : canonicalize way.add64-s01.result ≡ add binary64
+                    (csr_lane4_fma known.args.vals.now known.args.entries.now known.args.x.now s 0 blks)
+                    (csr_lane4_fma known.args.vals.now known.args.entries.now known.args.x.now s 1 blks) =
+                grind_qf only (way.add64-s01.ensures.value, c01l, c01r, hl0, hl1, hc0, hc1, hstart, hb) in
+            let hsum23 : canonicalize way.add64-s23.result ≡ add binary64
+                    (csr_lane4_fma known.args.vals.now known.args.entries.now known.args.x.now s 2 blks)
+                    (csr_lane4_fma known.args.vals.now known.args.entries.now known.args.x.now s 3 blks) =
+                grind_qf only (way.add64-s23.ensures.value, c23l, c23r, hl2, hl3, hc2, hc3, hstart, hb) in
+            let hsum4 : canonicalize way.add64-sum4.result ≡ add binary64
+                    (add binary64
+                        (csr_lane4_fma known.args.vals.now known.args.entries.now known.args.x.now s 0 blks)
+                        (csr_lane4_fma known.args.vals.now known.args.entries.now known.args.x.now s 1 blks))
+                    (add binary64
+                        (csr_lane4_fma known.args.vals.now known.args.entries.now known.args.x.now s 2 blks)
+                        (csr_lane4_fma known.args.vals.now known.args.entries.now known.args.x.now s 3 blks)) =
+                grind_qf only (way.add64-sum4.ensures.value, cs4l, cs4r, hsum01, hsum23) in
+            let cid = canon-idem (add binary64 (lane_f64 known.args.y.old known.loop-r.r)
+                (add binary64
+                    (add binary64
+                        (csr_lane4_fma known.args.vals.now known.args.entries.now known.args.x.now s 0 blks)
+                        (csr_lane4_fma known.args.vals.now known.args.entries.now known.args.x.now s 1 blks))
+                    (add binary64
+                        (csr_lane4_fma known.args.vals.now known.args.entries.now known.args.x.now s 2 blks)
+                        (csr_lane4_fma known.args.vals.now known.args.entries.now known.args.x.now s 3 blks)))) in
+            grind_qf only (way.acc-is, way.add64-acc.ensures.value, cacr, hy0, hsum4, cid, hlt)
+        | inr way ↦
+            let hlt : ltb 0 blks ≡ false =
+                grind (way.if-blocks-gt0.is, known.blocks.is) in
+            grind_qf only (way.acc-is, hy0, hlt)
+        ] in
+    let hle = known.requires.0.2 known.loop-r.r known.loop-r-test.is in
+    let hme : known.main_end.result ≤ known.end.result =
+        grind (hle, known.start.is, known.end.is, known.element-row_map.is, known.element-row_map-2.is, known.len.is, known.blocks.is, known.main_end.is, with_elements) in
+    (omega, hme, hacc ∙ sym (ap (csr_tail_fma known.args.vals.now known.args.entries.now known.args.x.now known.main_end.result init_acc) hz))
+
+pub mul_acc_mat_vec_csr_f64_opt-loop-p-preserved {𝓁} :
+    mul_acc_mat_vec_csr_f64_opt-loop-p-preserved-goal {𝓁}
+mul_acc_mat_vec_csr_f64_opt-loop-p-preserved known =
+    let s = u32_at known.args.row_map.now known.loop-r.r in
+    let blks = known.len.result / 4 in
+    let init_acc = cond (ltb 0 blks)
+        (add binary64 (lane_f64 known.args.y.old known.loop-r.r)
+            (add binary64
+                (add binary64
+                    (csr_lane4_fma known.args.vals.now known.args.entries.now known.args.x.now s 0 blks)
+                    (csr_lane4_fma known.args.vals.now known.args.entries.now known.args.x.now s 1 blks))
+                (add binary64
+                    (csr_lane4_fma known.args.vals.now known.args.entries.now known.args.x.now s 2 blks)
+                    (csr_lane4_fma known.args.vals.now known.args.entries.now known.args.x.now s 3 blks))))
+        (lane_f64 known.args.y.old known.loop-r.r) in
+    let hstep : known.p.result - known.main_end.result ≡ suc (known.loop-p.p - known.main_end.result) = omega in
+    let hidx : known.main_end.result + (known.loop-p.p - known.main_end.result) ≡ known.loop-p.p = omega in
+    let hval = elem_lane_f64 known.args.vals.now known.loop-p.p known.loop-p.p known.element-vals.value refl known.element-vals.is in
+    let hent : known.element-entries.value ≡ u32_at known.args.entries.now known.loop-p.p =
+        grind (known.element-entries.is, with_elements) in
+    let hx = elem_lane_f64 known.args.x.now known.col.result (u32_at known.args.entries.now known.loop-p.p)
+        known.element-x.value (sym (known.col.is ∙ hent)) known.element-x.is in
+    let prev = csr_tail_fma known.args.vals.now known.args.entries.now known.args.x.now
+        known.main_end.result init_acc (known.loop-p.p - known.main_end.result) in
+    let hmac =
+        known.fir_mac_fma64-acc.ensures.value
+        ∙ sym (fma-canon-c binary64 known.element-vals.value known.element-x.value known.loop-p.acc)
+        ∙ ap (λ a. fir_mac_fma64 a known.element-vals.value known.element-x.value) known.loop-p.invariant.2
+        ∙ ap (λ v. fir_mac_fma64 prev v known.element-x.value) hval
+        ∙ ap (λ xv. fir_mac_fma64 prev (lane_f64 known.args.vals.now known.loop-p.p) xv) hx
+        ∙ sym (ap (λ idx. fir_mac_fma64 prev
+            (lane_f64 known.args.vals.now idx)
+            (lane_f64 known.args.x.now (u32_at known.args.entries.now idx))) hidx)
+        ∙ sym (ap (csr_tail_fma known.args.vals.now known.args.entries.now known.args.x.now
+            known.main_end.result init_acc) hstep) in
+    (omega, omega, hmac)

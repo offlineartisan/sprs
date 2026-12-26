@@ -1,0 +1,34 @@
+-- Exact IEEE-754 scalar CSR SpMV specification (modeling upstream `mul_acc_mat_vec_csr`)
+-- and exact rational (ℚ) row dot-product specification reusing `@rattle_dsp_proofs//dsp_core`.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌
+from Rattle.dsp_core.specs.Csr use u32_at
+from Rattle.dsp_core.specs.Dot use dot_seq_q, fir_mac64
+from Rattle.dsp_core.specs.Lanes use lane_f64
+from RattleIeee.Float use Float, canonicalize
+from reals.Rational.Rat use ℚ, ◌+◌ as ◌+ℚ◌
+from std.List use List
+
+-- Sequential IEEE-754 binary64 row accumulation for `k` nonzeros starting at `start`:
+-- matches `mul_acc_mat_vec_csr`'s `acc += vals[start + j] * x[entries[start + j]]`.
+abbrev pub csr_row_acc_base_steps :
+    List Float → List ℕ → List Float → ℕ → Float → ℕ → Float
+csr_row_acc_base_steps _ _ _ _ y0 zero = canonicalize y0
+csr_row_acc_base_steps vals entries x start y0 (suc k) =
+    fir_mac64
+        (csr_row_acc_base_steps vals entries x start y0 k)
+        (lane_f64 vals (start + k))
+        (lane_f64 x (u32_at entries (start + k)))
+
+-- Row accumulation from `start` to `end`.
+abbrev pub csr_row_acc_base :
+    List Float → List ℕ → List Float → ℕ → ℕ → Float → Float
+csr_row_acc_base vals entries x start end y0 =
+    csr_row_acc_base_steps vals entries x start y0 (end - start)
+
+-- Exact rational row SpMV value `y0 + sum_{j=0}^{len-1} a(start+j) * x(col(start+j))`
+-- expressed directly in terms of `dsp_core::dot_seq_q`.
+abbrev pub csr_row_spmv_q :
+    (ℕ → ℚ) → (ℕ → ℕ) → (ℕ → ℚ) → ℕ → ℚ → ℕ → ℚ
+csr_row_spmv_q vals entries x start y0 len =
+    y0 +ℚ dot_seq_q (λ j. vals (start + j)) (λ j. x (entries (start + j))) len

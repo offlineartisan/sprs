@@ -1,0 +1,14 @@
+[package]
+name = "sprs_rattle_harness"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+default = ["rattle-ffi"]
+rattle-ffi = []
+
+[dependencies]
+sprs = { path = "../../sprs" }
+ndarray = "0.17"
+
+[workspace]

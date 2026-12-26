@@ -1,0 +1,69 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Baseline proved scalar CSR SpMV (`y += A * x`) modeling `sprs::prod::mul_acc_mat_vec_csr`
+//! for `f64` with `u32` CSR indices, reusing `@rattle_dsp_proofs//dsp_core`.
+
+ghost { from Rattle.dsp_core.specs.Csr use u32_at, valid_csr };
+ghost { from Rattle.dsp_core.specs.Lanes use clane_f64, lane_f64 };
+
+/// Scalar CSR SpMV (`y += A * x`), exact IEEE-754 sequential accumulation order.
+#[inline(never)]
+pub fn mul_acc_mat_vec_csr_f64_base(
+    nrows: usize,
+    ncols: usize,
+    nnz: usize,
+    row_map: &[u32],
+    entries: &[u32],
+    vals: &[f64],
+    x: &[f64],
+    y: &mut [f64],
+)
+    requires {
+        valid_csr row_map.now entries.now nnz ncols nrows
+        × (length vals.now ≡ nnz)
+        × (length x.now ≡ ncols)
+        × (length y.old ≡ nrows)
+    }
+    ensures len { length y.new ≡ nrows }
+    ensures rows {
+        (r : ℕ) → r < nrows →
+            clane_f64 y.new r
+            ≡ specs.csr_row_acc_base
+                vals.now entries.now x.now
+                (u32_at row_map.now r)
+                (u32_at row_map.now (r + 1))
+                (lane_f64 y.old r)
+    }
+{
+    let mut r: usize = 0;
+    while r < nrows {
+        let start = row_map[r] as usize;
+        let end = row_map[r + 1] as usize;
+        let mut acc = y[r];
+        let mut p = start;
+        while p < end {
+            let col = entries[p] as usize;
+            acc = dsp_core::fir_mac64(acc, vals[p], x[col]);
+            p += 1;
+        }
+        y[r] = acc;
+        r += 1;
+    }
+}
+
+#[test]
+fn test_csr_spmv_base_smoke() {
+    let row_map: [u32; 4] = [0, 3, 3, 8];
+    let entries: [u32; 8] = [1, 2, 3, 0, 1, 2, 3, 4];
+    let vals: [f64; 8] = [1.0, 2.0, 3.0, 1.0, -1.0, 2.0, 0.5, 4.0];
+    let x: [f64; 5] = [2.0, 3.0, 4.0, 5.0, 6.0];
+    let mut y: [f64; 3] = [10.0, -2.0, 0.0];
+    mul_acc_mat_vec_csr_f64_base(3, 5, 8, &row_map, &entries, &vals, &x, &mut y);
+    // Row 0: 10 + 1*3 + 2*4 + 3*5 = 36
+    // Row 1: -2 + 0 = -2
+    // Row 2: 0 + 1*2 - 1*3 + 2*4 + 0.5*5 + 4*6 = 33.5
+    assert!(y[0] == 36.0);
+    assert!(y[1] == -2.0);
+    assert!(y[2] == 33.5);
+}

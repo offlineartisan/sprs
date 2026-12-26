@@ -1,0 +1,97 @@
+-- Regime C algebraic equivalence (over ℚ, reusing `dsp_core::dot_4way_eq_seq_q`)
+-- and forward rounding error bounds (over ℝ, reusing `dsp_core::Near` / `Estimate`)
+-- for `sprs` CSR SpMV 4-way striped FMA accumulation.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌
+from Rattle.dsp_core.specs.Dot use dot4_fma64, dot_seq_q, fir_mac64
+from Rattle.dsp_core.specs.Lemmas.DotAlgebra use dot_4way_eq_seq_q
+from Rattle.dsp_core.specs.Lemmas.ErrorFloats use IsFinite, huge, real, tiny
+from Rattle.dsp_core.specs.Lemmas.ErrorLinear use atom, follows, linear, ◌&◌, ◌≤±◌
+from Rattle.dsp_core.specs.Lemmas.Estimate use add, add_product, check, given, mul
+from Rattle.dsp_core.specs.Lemmas.Near use Near, Near-self, ulp
+from Rattle.sprs_base.specs use csr_row_spmv_q
+from Rattle.sprs_opt.specs use csr_row_4way_tail_q
+from RattleFloats.Solve.Rat use alike, atom as rat_atom, ring
+from RattleIeee.Float use Float, binary64
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use whole, ◌*◌ as ◌*ℝ◌, ◌+◌ as ◌+ℝ◌, ◌≤◌ as ◌≤ℝ◌
+from reals.Rational.Rat use ℚ, ◌*◌ as ◌*ℚ◌, ◌+◌ as ◌+ℚ◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+-- 1. Exact rational (ℚ) equivalence between 4-way striped accumulation + scalar tail
+--    and sequential row dot product `y0 + dot_seq_q a b (blocks * 4 + rem)`.
+--    Directly reuses `dsp_core::dot_4way_eq_seq_q` (zero duplication).
+pub csr_row_4way_tail_eq_seq_q :
+    (a b : ℕ → ℚ) (y0 : ℚ) (blocks rem : ℕ)
+    → csr_row_4way_tail_q a b y0 blocks rem
+      ≡ y0 +ℚ dot_seq_q a b (blocks * 4 + rem)
+csr_row_4way_tail_eq_seq_q a b y0 blocks zero =
+    let h0 : blocks * 4 + 0 ≡ blocks * 4 = omega in
+    ap (λ s. y0 +ℚ s) (dot_4way_eq_seq_q a b blocks)
+    ∙ sym (ap (λ n. y0 +ℚ dot_seq_q a b n) h0)
+csr_row_4way_tail_eq_seq_q a b y0 blocks (suc rem) =
+    let ih = csr_row_4way_tail_eq_seq_q a b y0 blocks rem in
+    let h1 : blocks * 4 + suc rem ≡ suc (blocks * 4 + rem) = omega in
+    let reassoc :
+        (y0 +ℚ dot_seq_q a b (blocks * 4 + rem)) +ℚ a (blocks * 4 + rem) *ℚ b (blocks * 4 + rem)
+        ≡ y0 +ℚ (dot_seq_q a b (blocks * 4 + rem) +ℚ a (blocks * 4 + rem) *ℚ b (blocks * 4 + rem)) =
+        ring (reify rat_atom) unfold alike in tt in
+    ap (λ s. s +ℚ a (blocks * 4 + rem) *ℚ b (blocks * 4 + rem)) ih
+    ∙ reassoc
+    ∙ sym (ap (λ n. y0 +ℚ dot_seq_q a b n) h1)
+
+-- Corollary specialized to CSR row indexing (`vals`, `entries`, `x`, `start`).
+pub csr_row_spmv_4way_eq_seq_q :
+    (vals : ℕ → ℚ) (entries : ℕ → ℕ) (x : ℕ → ℚ) (start : ℕ) (y0 : ℚ) (blocks rem : ℕ)
+    → csr_row_4way_tail_q (λ j. vals (start + j)) (λ j. x (entries (start + j))) y0 blocks rem
+      ≡ csr_row_spmv_q vals entries x start y0 (blocks * 4 + rem)
+csr_row_spmv_4way_eq_seq_q vals entries x start y0 blocks rem =
+    csr_row_4way_tail_eq_seq_q (λ j. vals (start + j)) (λ j. x (entries (start + j))) y0 blocks rem
+
+mod _ where
+  unfolding follows
+
+  -- 2. Regime C forward rounding error bound for binary64 unfused MAC `fir_mac64` (2 roundings):
+  --    error ≤ ulp binary64 * (s_acc + 2 * (s_x * s_h)).
+  pub fir_mac64_near :
+      (acc x h : Float) (s_acc s_x s_h : ℝ)
+      → IsFinite acc → IsFinite x → IsFinite h
+      → (real acc ≤± s_acc) × (real x ≤± s_x) × (real h ≤± s_h)
+      → (whole 2 *ℝ tiny ≤ℝ s_x *ℝ s_h) × (s_acc +ℝ s_x *ℝ s_h ≤ℝ huge)
+      → Near (s_acc +ℝ s_x *ℝ s_h) (ulp binary64 *ℝ (s_acc +ℝ whole 2 *ℝ (s_x *ℝ s_h)))
+          (fir_mac64 acc x h) (real acc +ℝ real x *ℝ real h)
+  fir_mac64_near acc x h s_acc s_x s_h f_acc f_x f_h bounds range =
+      let est = add binary64
+          (given (Near-self s_acc acc f_acc bounds.0))
+          (mul binary64
+            (given (Near-self s_x x f_x bounds.1))
+            (given (Near-self s_h h f_h bounds.2))) in
+      check est (linear (bounds & range) (reify atom))
+
+  -- 3. Regime C forward rounding error bound for fused 4-term binary64 dot product `dot4_fma64`
+  --    (4 roundings of sizes u, 2u, 3u, 4u -> error ≤ 10 * ulp binary64 * (s * t)).
+  pub dot4_fma64_near :
+      (a0 a1 a2 a3 b0 b1 b2 b3 : Float) (s t : ℝ)
+      → IsFinite a0 → IsFinite a1 → IsFinite a2 → IsFinite a3
+      → IsFinite b0 → IsFinite b1 → IsFinite b2 → IsFinite b3
+      → (real a0 ≤± s) × (real a1 ≤± s) × (real a2 ≤± s) × (real a3 ≤± s)
+      → (real b0 ≤± t) × (real b1 ≤± t) × (real b2 ≤± t) × (real b3 ≤± t)
+      → (tiny ≤ℝ s *ℝ t) × (whole 4 *ℝ (s *ℝ t) ≤ℝ huge)
+      → Near (whole 4 *ℝ (s *ℝ t)) (whole 10 *ℝ ulp binary64 *ℝ (s *ℝ t))
+          (dot4_fma64 a0 a1 a2 a3 b0 b1 b2 b3)
+          (((real a0 *ℝ real b0 +ℝ real a1 *ℝ real b1) +ℝ real a2 *ℝ real b2) +ℝ real a3 *ℝ real b3)
+  dot4_fma64_near a0 a1 a2 a3 b0 b1 b2 b3 s t fa0 fa1 fa2 fa3 fb0 fb1 fb2 fb3 ba bb range =
+      let est = add_product binary64
+          (given (Near-self s a3 fa3 ba.3))
+          (given (Near-self t b3 fb3 bb.3))
+          (add_product binary64
+            (given (Near-self s a2 fa2 ba.2))
+            (given (Near-self t b2 fb2 bb.2))
+            (add_product binary64
+              (given (Near-self s a1 fa1 ba.1))
+              (given (Near-self t b1 fb1 bb.1))
+              (mul binary64
+                (given (Near-self s a0 fa0 ba.0))
+                (given (Near-self t b0 fb0 bb.0))))) in
+      check est (linear (ba.0 & ba.1 & ba.2 & ba.3 & bb.0 & bb.1 & bb.2 & bb.3 & range) (reify atom))

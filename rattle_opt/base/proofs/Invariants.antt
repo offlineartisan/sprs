@@ -1,0 +1,38 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.dsp_core.specs.Csr use u32_at
+from Rattle.dsp_core.specs.Lanes use clane_f64, lane_f64
+from Rattle.sprs_base.crate.given use mul_acc_mat_vec_csr_f64_base-given
+from Rattle.sprs_base.specs use csr_row_acc_base, csr_row_acc_base_steps
+from RattleIeee.Float use canonicalize
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub mul_acc_mat_vec_csr_f64_base {𝓁} : mul_acc_mat_vec_csr_f64_base-given {𝓁, _}
+mul_acc_mat_vec_csr_f64_base = record {
+    loop-r = λ now.
+        (now.r ≤ now.nrows)
+        × (length now.y.old ≡ now.nrows)
+        × ((i : ℕ) → i < now.r →
+            clane_f64 now.y.old i
+            ≡ csr_row_acc_base
+                now.vals.now now.entries.now now.x.now
+                (u32_at now.row_map.now i)
+                (u32_at now.row_map.now (i + 1))
+                (lane_f64 now.args.y.old i))
+        × ((i : ℕ) → now.r ≤ i → i < now.nrows →
+            lane_f64 now.y.old i ≡ lane_f64 now.args.y.old i);
+    loop-r-measure = λ now. now.nrows - now.r;
+    loop-p = λ now.
+        (now.start ≤ now.p)
+        × (now.p ≤ now.end)
+        × (canonicalize now.acc
+            ≡ csr_row_acc_base_steps
+                now.vals.now now.entries.now now.x.now
+                now.start
+                (lane_f64 now.args.y.old now.r)
+                (now.p - now.start));
+    loop-p-measure = λ now. now.end - now.p;
+}
